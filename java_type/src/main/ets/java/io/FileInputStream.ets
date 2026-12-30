@@ -8,6 +8,7 @@ import IndexOutOfBoundsException from "../lang/IndexOutOfBoundsException";
 export default class FileInputStream extends InputStream {
   private file: fs.File;
   private fd: number;
+  private closed: boolean = false;
   private size: number;
   private readPosition: number = 0;
   private markPosition: number = 0;
@@ -96,7 +97,10 @@ export default class FileInputStream extends InputStream {
   }
 
   public close(): void {
-    fs.closeSync(this.file);
+    if (!this.closed) {
+      fs.closeSync(this.file);
+      this.closed = true;
+    }
   }
 
   public getFD(): number {

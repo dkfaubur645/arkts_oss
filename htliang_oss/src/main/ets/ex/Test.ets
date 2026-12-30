@@ -5,9 +5,7 @@ import ClientBuilderConfiguration from '../ClientBuilderConfiguration';
 import { SignVersion } from '../common/comm/SignVersion';
 import ByteArrayInputStream from '@htliang/java_type/src/main/ets/java/io/ByteArrayInputStream';
 import DomainConstants from '../common/DomainConstants';
-import Throwable from '@htliang/java_type/src/main/ets/java/lang/Throwable';
 import fs from '@ohos.file.fs';
-import InputStream from '@htliang/java_type/src/main/ets/java/io/InputStream';
 import FileInputStream from '@htliang/java_type/src/main/ets/java/io/FileInputStream';
 import LogUtils from '../common/utils/LogUtils';
 
@@ -16,7 +14,6 @@ export default class Self {
     let region = DomainConstants.REGION_CN_GUANGZHOU;
     let endpoint = DomainConstants.PUBLIC_ENDPOINT_CN_GUANGZHOU;
     let bucketName = "xxx";
-    let objectName: string = Self.prepareObjectKey(data) ?? `new${Date.now()}.txt`;
     let credentialProvider = DefaultCredentialProvider.build("xxx", "xxx", "xxx");
 
     let ossClient = OSSClientBuilder.create()
@@ -26,45 +23,40 @@ export default class Self {
       .withRegion(region)
       .build();
 
-    let putObjectRequest = new PutObjectRequest(bucketName, objectName, Self.prepareInputStream(data));
-    putObjectRequest.setSendProgressCallBack((info) => {
-      LogUtils.info(`totalSize: ${info.totalSize}, sendSize: ${info.sendSize}`);
-    });
+    let openedFile: fs.File | undefined;
+    let stream: FileInputStream | undefined;
+    try {
+      let putObjectRequest: PutObjectRequest;
+      if (data instanceof Uint8Array) {
+        putObjectRequest = new PutObjectRequest(bucketName, `new${Date.now()}.txt`, new ByteArrayInputStream(data));
+      } else {
+        let file: fs.File;
+        if (typeof data === 'string') {
+          openedFile = await fs.open(data, fs.OpenMode.READ_ONLY);
+          file = openedFile;
+        } else {
+          file = data;
+        }
+        stream = new FileInputStream(file);
+        putObjectRequest = new PutObjectRequest(bucketName, file.name, stream);
+      }
+      putObjectRequest.setSendProgressCallBack((info) => {
+        LogUtils.info(`totalSize: ${info.totalSize}, sendSize: ${info.sendSize}`);
+      });
 
-    ossClient.putObject(putObjectRequest).then((putObjectResult) => {
+      const putObjectResult = await ossClient.putObject(putObjectRequest);
       console.log('putObject success, putObjectResult=', JSON.stringify(putObjectResult));
-    }).catch((e: Throwable) => {
+    } catch (e) {
       console.error("putObject fail for ", JSON.stringify(e))
-    });
-
-    // 当然可以用await
-    // try {
-    //   let result = await ossClient.putObject(putObjectRequest);
-    // } catch (e) {
-    //   console.error("putObject fail for ", JSON.stringify(e));
-    // }
-  }
-
-  static prepareObjectKey(data: Uint8Array | fs.File | string): string | undefined {
-    if (data instanceof Uint8Array) {
-      return undefined;
+    } finally {
+      if (openedFile) {
+        // 请求发送前失败时，ServiceClient 还没有接管输入流。
+        if (stream) {
+          stream.close();
+        } else {
+          await fs.close(openedFile);
+        }
+      }
     }
-    if (typeof data === 'string') {
-      let file = fs.openSync(data);
-      let name = file.name;
-      fs.closeSync(file.fd);
-      return name;
-    }
-    return data.name;
-  }
-
-  static prepareInputStream(data: Uint8Array | fs.File | string): InputStream {
-    if (data instanceof Uint8Array) {
-      return new ByteArrayInputStream(data);
-    }
-    if (typeof data === 'string') {
-      return new FileInputStream(data);
-    }
-    return new FileInputStream(data);
   }
 }
